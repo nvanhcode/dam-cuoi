@@ -1,0 +1,19 @@
+{
+  "name": "thiep-cuoi-online",
+  "version": "1.0.0",
+  "description": "Ứng dụng tạo thiệp cưới online - nhiều mẫu, quản lý khách mời, lời chúc, RSVP (SQLite)",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node --no-warnings server.js",
+    "dev": "node --no-warnings --watch server.js",
+    "seed": "node --no-warnings src/seed.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "express": "^4.22.3",
+    "multer": "^2.5.0"
+  }
+}

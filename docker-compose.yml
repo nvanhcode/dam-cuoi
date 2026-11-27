@@ -1,0 +1,13 @@
+services:
+  dam-cuoi:
+    build: .
+    image: dam-cuoi:latest
+    container_name: dam-cuoi
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      # Đặt mật khẩu admin trong file .env (ADMIN_PASSWORD=...) hoặc biến môi trường
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Hay dat ADMIN_PASSWORD trong file .env}
+    volumes:
+      - ./data:/app/data

@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quản trị thiệp cưới</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Great+Vibes&display=swap">
+<link rel="stylesheet" href="/assets/ui.css">
+<style>
+  .top{display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid var(--line)}
+  .top .logo{font-family:'Great Vibes',cursive;font-size:30px;color:var(--brand);line-height:1}
+  main{max-width:1180px;margin:24px auto;padding:0 20px}
+  .proj-links{display:grid;gap:3px}
+  .proj-links a{font-size:12.5px;text-decoration:none}
+  .proj-links a:hover{text-decoration:underline}
+  td .row{gap:6px;flex-wrap:nowrap}
+  @media(max-width:720px){.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast"></div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(msg, err) { const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : ''); clearTimeout(t._t); t._t = setTimeout(() => t.className = '', 2400); }
+async function api(url, opts = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || 'Lỗi'), { status: r.status });
+  return j;
+}
+const origin = location.origin;
+
+async function boot() {
+  const me = await api('/api/admin/me');
+  me.admin ? list() : login();
+}
+
+function login() {
+  $('#app').innerHTML = `<div class="login"><form class="card grid" id="f">
+    <h1>Thiệp Cưới</h1><p class="muted" style="text-align:center;margin:-6px 0 6px">Trang quản trị hệ thống</p>
+    <label class="f"><span>Mật khẩu admin</span><input type="password" name="password" autofocus required></label>
+    <div class="err-msg"></div><button class="btn primary" style="justify-content:center">Đăng nhập</button></form></div>`;
+  $('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api('/api/admin/login', { method: 'POST', body: { password: e.target.password.value } }); list(); }
+    catch (err) { $('.err-msg').textContent = err.message; }
+  };
+}
+
+async function list() {
+  const rows = await api('/api/admin/projects');
+  $('#app').innerHTML = `
+  <div class="top"><span class="logo">Thiệp Cưới</span><span class="muted">Quản trị</span><span class="spacer"></span>
+    <button class="btn ghost" id="logout">Đăng xuất</button></div>
+  <main class="grid">
+    <div class="row"><div><h1>Dự án</h1><p class="muted" style="margin:2px 0 0">Mỗi dự án là một đám cưới. Gửi link quản lý + mật khẩu cho cô dâu chú rể.</p></div>
+      <span class="spacer"></span><button class="btn primary" id="new">+ Tạo dự án</button></div>
+    <div class="card"><div class="table-wrap"><table>
+      <thead><tr><th>Dự án</th><th>Link</th><th class="hide-sm">Khách</th><th class="hide-sm">Phản hồi</th><th class="hide-sm">Cập nhật</th><th></th></tr></thead>
+      <tbody>${rows.map((p) => `<tr>
+        <td><b>${esc(p.name)}</b><div class="muted small">/${esc(p.slug)}${p.note ? ' · ' + esc(p.note) : ''}</div></td>
+        <td><div class="proj-links">
+          <a href="/manage/${esc(p.slug)}" target="_blank">⚙︎ Quản lý</a>
+          <a href="/w/${esc(p.slug)}" target="_blank">💌 Thiệp chung</a></div></td>
+        <td class="hide-sm">${p.guests}</td><td class="hide-sm">${p.responses}</td>
+        <td class="hide-sm muted small nowrap">${esc(p.updated_at)}</td>
+        <td class="right"><div class="row" style="justify-content:flex-end">
+          <button class="btn sm" data-copy="${p.id}">Sao chép thông tin</button>
+          <button class="btn sm" data-edit="${p.id}">Sửa</button>
+          <button class="btn sm ghost" data-dup="${p.id}" title="Nhân bản">⧉</button>
+          <button class="btn sm ghost danger" data-del="${p.id}" title="Xoá">✕</button></div></td></tr>`).join('') ||
+        `<tr><td colspan="6" class="muted" style="text-align:center;padding:40px">Chưa có dự án nào. Bấm “Tạo dự án” để bắt đầu.</td></tr>`}
+      </tbody></table></div></div>
+    <div class="card" id="musicCard"></div>
+  </main>`;
+  loadMusic();
+  $('#logout').onclick = async () => { await api('/api/admin/logout', { method: 'POST' }); login(); };
+  $('#new').onclick = () => edit(null);
+  document.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => edit(rows.find((r) => r.id == b.dataset.edit)));
+  document.querySelectorAll('[data-copy]').forEach((b) => b.onclick = () => copyInfo(rows.find((r) => r.id == b.dataset.copy)));
+  document.querySelectorAll('[data-dup]').forEach((b) => b.onclick = async () => { await api(`/api/admin/projects/${b.dataset.dup}/duplicate`, { method: 'POST' }); toast('Đã nhân bản'); list(); });
+  document.querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+    const p = rows.find((r) => r.id == b.dataset.del);
+    if (!confirm(`Xoá vĩnh viễn dự án "${p.name}"?\nToàn bộ khách mời, lời chúc và ảnh đã tải lên sẽ bị xoá và không thể khôi phục.`)) return;
+    await api(`/api/admin/projects/${p.id}`, { method: 'DELETE' }); toast('Đã xoá'); list();
+  });
+}
+
+// ---------------- thư viện nhạc dùng chung
+async function loadMusic() {
+  const box = $('#musicCard');
+  const rows = await api('/api/admin/music');
+  box.innerHTML = `<div class="card-h"><div style="flex:1"><h2>Thư viện nhạc nền</h2>
+      <p class="muted small" style="margin:2px 0 0">Cô dâu chú rể chọn nhạc từ danh sách này trong trang quản lý. Chỉ tải lên nhạc bạn có quyền sử dụng.</p></div></div>
+    <form class="card-b grid" id="mf" style="grid-template-columns:2fr 1.4fr 1.4fr auto;align-items:end;border-bottom:1px solid var(--line2)">
+      <label class="f"><span>File nhạc (mp3, m4a) hoặc link https://</span><div class="row" style="flex-wrap:nowrap"><input type="file" name="file" accept="audio/*" style="max-width:220px"><input name="url" placeholder="https://…/bai-hat.mp3"></div></label>
+      <label class="f"><span>Tên bài</span><input name="title" placeholder="Tự lấy theo tên file"></label>
+      <label class="f"><span>Ca sĩ / tác giả</span><input name="artist"></label>
+      <button class="btn primary">Thêm</button></form>
+    <div class="table-wrap" style="max-height:none"><table><thead><tr><th>Bài hát</th><th>Nghe thử</th><th></th></tr></thead><tbody>
+    ${rows.map((m) => `<tr><td><b>${esc(m.title)}</b> ${m.builtin ? '<span class="badge">Có sẵn</span>' : ''}<div class="muted small">${esc(m.artist)}</div></td>
+      <td><audio controls preload="none" src="${esc(m.url)}" style="height:32px;width:260px"></audio></td>
+      <td class="right">${m.builtin ? '' : `<button class="btn sm" data-mren="${m.id.slice(2)}">Đổi tên</button> <button class="btn sm ghost danger" data-mdel="${m.id.slice(2)}">Xoá</button>`}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  $('#mf').onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    if (!fd.get('file').size && !fd.get('url').trim()) return toast('Chọn file hoặc nhập link', true);
+    if (!fd.get('file').size) fd.delete('file');
+    toast('Đang tải lên…');
+    const r = await fetch('/api/admin/music', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(j.error || 'Lỗi', true);
+    toast('Đã thêm vào thư viện'); loadMusic();
+  };
+  box.querySelectorAll('[data-mdel]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Xoá bài này khỏi thư viện? Thiệp đang dùng bài này sẽ không còn nhạc.')) return;
+    await api(`/api/admin/music/${b.dataset.mdel}`, { method: 'DELETE' }); toast('Đã xoá'); loadMusic();
+  });
+  box.querySelectorAll('[data-mren]').forEach((b) => b.onclick = async () => {
+    const m = rows.find((x) => x.id === 'm-' + b.dataset.mren);
+    const title = prompt('Tên bài', m.title); if (title === null) return;
+    const artist = prompt('Ca sĩ / tác giả', m.artist || ''); if (artist === null) return;
+    await api(`/api/admin/music/${b.dataset.mren}`, { method: 'PUT', body: { title, artist } }); loadMusic();
+  });
+}
+
+function copyInfo(p, password) {
+  const txt = `💍 ${p.name}\nTrang quản lý thiệp cưới: ${origin}/manage/${p.slug}\nMật khẩu: ${password || '(mật khẩu đã gửi riêng)'}\nThiệp mời chung: ${origin}/w/${p.slug}`;
+  navigator.clipboard.writeText(txt).then(() => toast('Đã sao chép thông tin gửi cô dâu chú rể'));
+}
+
+function genPw() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; return Array.from(crypto.getRandomValues(new Uint8Array(8)), (x) => a[x % a.length]).join(''); }
+
+function edit(p) {
+  const isNew = !p;
+  const bg = document.createElement('div');
+  bg.className = 'modal-bg';
+  bg.innerHTML = `<form class="modal"><div class="card-h"><h2>${isNew ? 'Tạo dự án mới' : 'Sửa dự án'}</h2></div>
+    <div class="card-b grid">
+      <label class="f"><span>Tên dự án *</span><input name="name" required value="${esc(p?.name || '')}" placeholder="VD: Đám cưới Minh & Lan"></label>
+      ${isNew ? `<div class="grid g2"><label class="f"><span>Tên chú rể</span><input name="groom" placeholder="Minh Anh"></label>
+        <label class="f"><span>Tên cô dâu</span><input name="bride" placeholder="Thu Trang"></label></div>` : ''}
+      <label class="f"><span>Đường dẫn (slug)</span><input name="slug" value="${esc(p?.slug || '')}" placeholder="tự tạo từ tên nếu để trống"></label>
+      <label class="f"><span>${isNew ? 'Mật khẩu dự án *' : 'Đặt mật khẩu mới (để trống nếu giữ nguyên)'}</span>
+        <div class="row" style="flex-wrap:nowrap"><input name="password" ${isNew ? 'required minlength="4"' : ''} value="${isNew ? genPw() : ''}"><button type="button" class="btn" id="gen">Tạo ngẫu nhiên</button></div></label>
+      <label class="f"><span>Ghi chú nội bộ</span><input name="note" value="${esc(p?.note || '')}"></label>
+      <div class="err-msg"></div>
+    </div>
+    <div class="modal-f"><button type="button" class="btn" data-close>Huỷ</button><button class="btn primary">${isNew ? 'Tạo dự án' : 'Lưu'}</button></div></form>`;
+  document.body.appendChild(bg);
+  const f = $('form', bg);
+  $('#gen', bg).onclick = () => f.password.value = genPw();
+  bg.addEventListener('click', (e) => { if (e.target === bg || e.target.hasAttribute('data-close')) bg.remove(); });
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    try {
+      if (isNew) {
+        const r = await api('/api/admin/projects', { method: 'POST', body });
+        bg.remove(); await list();
+        copyInfo({ name: body.name, slug: r.slug }, body.password);
+        toast('Đã tạo dự án & sao chép thông tin đăng nhập');
+      } else {
+        if (!body.password) delete body.password;
+        const r = await api(`/api/admin/projects/${p.id}`, { method: 'PUT', body });
+        bg.remove(); await list();
+        if (body.password) copyInfo({ name: body.name, slug: r.slug }, body.password);
+        toast(body.password ? 'Đã lưu & sao chép mật khẩu mới' : 'Đã lưu');
+      }
+    } catch (err) { $('.err-msg', bg).textContent = err.message; }
+  };
+}
+boot();
+</script>
+</body>
+</html>
